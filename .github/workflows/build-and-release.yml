@@ -85,7 +85,9 @@ jobs:
               SDK_URL="${OPENWRT_MT7621_SDK_URL:-$DEFAULT_SDK_URL}"
               SDK_DIR="/tmp/openwrt-sdk-mt7621"
               mkdir -p "$SDK_DIR"
-              wget -qO /tmp/openwrt-mt7621-sdk.tar.xz "$SDK_URL"
+              wget --timeout=90 --read-timeout=90 --tries=5 --retry-connrefused --waitretry=5 --progress=dot:giga \
+                -O /tmp/openwrt-mt7621-sdk.tar.xz "$SDK_URL"
+              test -s /tmp/openwrt-mt7621-sdk.tar.xz
               tar -xf /tmp/openwrt-mt7621-sdk.tar.xz -C "$SDK_DIR" --strip-components=1
               ;;
             aarch64_cortex-a53)
@@ -93,7 +95,9 @@ jobs:
               SDK_URL="${OPENWRT_FILOGIC_SDK_URL:-$DEFAULT_SDK_URL}"
               SDK_DIR="/tmp/openwrt-sdk-filogic"
               mkdir -p "$SDK_DIR"
-              wget -qO /tmp/openwrt-filogic-sdk.tar.zst "$SDK_URL"
+              wget --timeout=90 --read-timeout=90 --tries=5 --retry-connrefused --waitretry=5 --progress=dot:giga \
+                -O /tmp/openwrt-filogic-sdk.tar.zst "$SDK_URL"
+              test -s /tmp/openwrt-filogic-sdk.tar.zst
               tar --zstd -xf /tmp/openwrt-filogic-sdk.tar.zst -C "$SDK_DIR" --strip-components=1
               ;;
             *)

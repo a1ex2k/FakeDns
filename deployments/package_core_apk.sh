@@ -17,7 +17,7 @@ CUR_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 DIST_DIR="$CUR_DIR/dist"
 ROOT="$(mktemp -d "$CUR_DIR/.apk-root.XXXXXX")"
 SCRIPT_DIR="$(mktemp -d "$CUR_DIR/.apk-scripts.XXXXXX")"
-OUTPUT="$DIST_DIR/${PACKAGE_NAME}_${VERSION}-r1.apk"
+OUTPUT="$DIST_DIR/${PACKAGE_NAME}_${VERSION}-r1_${PKG_ARCH}.apk"
 APK_BIN="${APK_BIN:-${STAGING_DIR:-}/host/bin/apk}"
 
 cleanup() {
