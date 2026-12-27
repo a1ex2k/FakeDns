@@ -25,7 +25,7 @@ DIST_DIR="$CUR_DIR/dist"
 ROOT="$(mktemp -d "$CUR_DIR/.apk-root.XXXXXX")"
 SCRIPT_DIR="$(mktemp -d "$CUR_DIR/.apk-scripts.XXXXXX")"
 APK_ID_ROOT="$SCRIPT_DIR/apk-id-root"
-OUTPUT="$DIST_DIR/${PACKAGE_NAME}_${VERSION}-r1_${PKG_ARCH}.apk"
+OUTPUT="$DIST_DIR/${PACKAGE_NAME}_${VERSION}-r2_${PKG_ARCH}.apk"
 APK_BIN="${APK_BIN:-${STAGING_DIR:-}/host/bin/apk}"
 
 cleanup() {
@@ -87,7 +87,7 @@ EOF
 
 SOURCE_DATE_EPOCH=0 "$APK_BIN" --root "$APK_ID_ROOT" mkpkg \
     --info "name:$PACKAGE_NAME" \
-    --info "version:$VERSION-r1" \
+    --info "version:$VERSION-r2" \
     --info "arch:$PKG_ARCH" \
     --info "license:unknown" \
     --info "origin:FakeDNS" \
