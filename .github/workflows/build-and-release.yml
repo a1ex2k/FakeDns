@@ -95,7 +95,15 @@ jobs:
               fi
               echo "Extracting official OpenWrt 22.03.5 MT7621 toolchain..."
               tar -xJf /tmp/openwrt-mt7621-toolchain.tar.xz -C "$SDK_DIR" --strip-components=1
-              test -d "$SDK_DIR/staging_dir"
+              COMPILER_PATH="$(find "$SDK_DIR" \( -type f -o -type l \) -name 'mipsel-openwrt-linux-musl-g++' -print -quit)"
+              if [[ -z "$COMPILER_PATH" || ! -x "$COMPILER_PATH" ]]; then
+                echo "MT7621 OpenWrt 22.03.5 compiler not found in toolchain archive." >&2
+                find "$SDK_DIR" -maxdepth 4 -print | head -n 80
+                exit 1
+              fi
+              export PATH="$(dirname "$COMPILER_PATH"):$PATH"
+              export CXX=mipsel-openwrt-linux-musl-g++
+              export CXXFLAGS="-O2 -DNDEBUG -pipe -std=c++17 -pthread"
               ;;
             mipsel_24kc_apk)
               DEFAULT_SDK_URL="https://downloads.openwrt.org/releases/25.12.7/targets/ramips/mt7621/openwrt-sdk-25.12.7-ramips-mt7621_gcc-14.3.0_musl.Linux-x86_64.tar.zst"
@@ -123,26 +131,37 @@ jobs:
               ;;
           esac
 
-          if [[ "$ARCH" == "mipsel_24kc" || "$ARCH" == "mipsel_24kc_apk" || "$ARCH" == "aarch64_cortex-a53" ]]; then
-            TOOLCHAIN_BIN="$(find "$SDK_DIR/staging_dir" -type d -path '*/toolchain-*/bin' -print -quit)"
+          if [[ "$ARCH" == "mipsel_24kc_apk" || "$ARCH" == "aarch64_cortex-a53" ]]; then
+            TOOLCHAIN_BIN="$(find "$SDK_DIR" -type d -path '*/toolchain-*/bin' -print -quit)"
             if [[ -z "$TOOLCHAIN_BIN" ]]; then
               echo "OpenWrt SDK toolchain bin directory not found." >&2
+              find "$SDK_DIR" -maxdepth 4 -type d -print | head -n 80
               exit 1
             fi
 
-            export PATH="$TOOLCHAIN_BIN:$SDK_DIR/staging_dir/host/bin:$PATH"
-            export STAGING_DIR="$SDK_DIR/staging_dir"
+            export PATH="$TOOLCHAIN_BIN:$PATH"
 
-            if [[ "$ARCH" == "mipsel_24kc" || "$ARCH" == "mipsel_24kc_apk" ]]; then
-              export CXX=mipsel-openwrt-linux-musl-g++
-              export CXXFLAGS="-O2 -DNDEBUG -pipe -std=c++17 -pthread"
-            else
-              export CXX=aarch64-openwrt-linux-musl-g++
-              export CXXFLAGS="-O2 -DNDEBUG -pipe -std=c++17 -pthread"
+            if [[ -d "$SDK_DIR/staging_dir/host/bin" ]]; then
+              export PATH="$SDK_DIR/staging_dir/host/bin:$PATH"
+              export STAGING_DIR="$SDK_DIR/staging_dir"
+              export APK_BIN="$STAGING_DIR/host/bin/apk"
             fi
 
-            if [[ "$ARCH" == "mipsel_24kc_apk" || "$ARCH" == "aarch64_cortex-a53" ]]; then
-              export APK_BIN="$STAGING_DIR/host/bin/apk"
+            if [[ "$ARCH" == "mipsel_24kc_apk" ]]; then
+              export CXX=mipsel-openwrt-linux-musl-g++
+            else
+              export CXX=aarch64-openwrt-linux-musl-g++
+            fi
+            export CXXFLAGS="-O2 -DNDEBUG -pipe -std=c++17 -pthread"
+
+            if [[ ! -x "${APK_BIN:-}" ]]; then
+              APK_BIN="$(find "$SDK_DIR" -type f -name apk -perm /111 -print -quit)"
+              if [[ -z "$APK_BIN" ]]; then
+                echo "OpenWrt APK host tool not found in SDK." >&2
+                find "$SDK_DIR" -maxdepth 5 -type f -name apk -print
+                exit 1
+              fi
+              export APK_BIN
             fi
           fi
 
