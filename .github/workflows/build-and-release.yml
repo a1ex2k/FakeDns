@@ -66,7 +66,7 @@ jobs:
         env:
           VERSION: ${{ needs.prepare.outputs.version }}
           ARCH: ${{ matrix.arch }}
-          OPENWRT_MT7621_SDK_URL: ${{ vars.OPENWRT_MT7621_SDK_URL || vars.OPENWRT_SDK_URL }}
+          OPENWRT_MT7621_TOOLCHAIN_URL: ${{ vars.OPENWRT_MT7621_TOOLCHAIN_URL || vars.OPENWRT_MT7621_SDK_URL || vars.OPENWRT_SDK_URL }}
           OPENWRT_MT7621_APK_SDK_URL: ${{ vars.OPENWRT_MT7621_APK_SDK_URL }}
           OPENWRT_FILOGIC_SDK_URL: ${{ vars.OPENWRT_FILOGIC_SDK_URL }}
         run: |
@@ -83,14 +83,19 @@ jobs:
               export CXX=aarch64-linux-gnu-g++
               ;;
             mipsel_24kc)
-              DEFAULT_SDK_URL="https://downloads.openwrt.org/releases/22.03.5/targets/ramips/mt7621/openwrt-sdk-22.03.5-ramips-mt7621_gcc-11.2.0_musl.Linux-x86_64.tar.xz"
-              SDK_URL="${OPENWRT_MT7621_SDK_URL:-$DEFAULT_SDK_URL}"
-              SDK_DIR="/tmp/openwrt-sdk-mt7621"
+              DEFAULT_TOOLCHAIN_URL="https://downloads.openwrt.org/releases/22.03.5/targets/ramips/mt7621/openwrt-toolchain-22.03.5-ramips-mt7621_gcc-11.2.0_musl.Linux-x86_64.tar.xz"
+              SDK_URL="${OPENWRT_MT7621_TOOLCHAIN_URL:-$DEFAULT_TOOLCHAIN_URL}"
+              SDK_DIR="/tmp/openwrt-toolchain-mt7621"
               mkdir -p "$SDK_DIR"
               wget --timeout=90 --read-timeout=90 --tries=5 --retry-connrefused --waitretry=5 --progress=dot:giga \
-                -O /tmp/openwrt-mt7621-sdk.tar.xz "$SDK_URL"
-              test -s /tmp/openwrt-mt7621-sdk.tar.xz
-              tar -xf /tmp/openwrt-mt7621-sdk.tar.xz -C "$SDK_DIR" --strip-components=1
+                -O /tmp/openwrt-mt7621-toolchain.tar.xz "$SDK_URL"
+              test -s /tmp/openwrt-mt7621-toolchain.tar.xz
+              if [[ "$SDK_URL" == "$DEFAULT_TOOLCHAIN_URL" ]]; then
+                echo "3317bfd79e23ec274d902738632e899731329d5ad93340510daa7748385f3e03  /tmp/openwrt-mt7621-toolchain.tar.xz" | sha256sum --check -
+              fi
+              echo "Extracting official OpenWrt 22.03.5 MT7621 toolchain..."
+              tar -xJf /tmp/openwrt-mt7621-toolchain.tar.xz -C "$SDK_DIR" --strip-components=1
+              test -d "$SDK_DIR/staging_dir"
               ;;
             mipsel_24kc_apk)
               DEFAULT_SDK_URL="https://downloads.openwrt.org/releases/25.12.7/targets/ramips/mt7621/openwrt-sdk-25.12.7-ramips-mt7621_gcc-14.3.0_musl.Linux-x86_64.tar.zst"
