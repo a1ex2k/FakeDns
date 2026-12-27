@@ -205,6 +205,7 @@ ParseResult ConfigParser::Parse(int argc, char** argv) {
     }
   }
 
+  const bool legacy_listeners = cfg.listeners.empty();
   if (cfg.listeners.empty()) {
     if (cfg.legacy_port > 0) {
       ListenerConfig listener;
@@ -224,8 +225,6 @@ ParseResult ConfigParser::Parse(int argc, char** argv) {
     Logger::Error("At least one listener is required. Use --listener=PORT@FWMARK.");
     return ParseFailure(1);
   }
-
-  const bool legacy_listeners = cfg.listeners.empty();
   std::unordered_map<uint16_t, uint32_t> used_ports;
   std::unordered_map<uint32_t, uint16_t> used_marks;
   std::vector<ListenerConfig> deduped;
