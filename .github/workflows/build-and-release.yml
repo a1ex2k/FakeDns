@@ -158,21 +158,37 @@ jobs:
             fi
 
             if [[ "$ARCH" == "mipsel_24kc_apk" ]]; then
-              export CXX=mipsel-openwrt-linux-musl-g++
+              CXX_NAME="mipsel-openwrt-linux-musl-g++"
             else
-              export CXX=aarch64-openwrt-linux-musl-g++
+              CXX_NAME="aarch64-openwrt-linux-musl-g++"
+            fi
+
+            if ! command -v "$CXX_NAME" >/dev/null 2>&1; then
+              CXX_PATH="$(find "$TOOLCHAIN_BIN" -maxdepth 1 \( -type f -o -type l \) -name '*-g++*' -perm /111 -print -quit)"
+              if [[ -z "$CXX_PATH" ]]; then
+                echo "OpenWrt C++ compiler '$CXX_NAME' not found in $TOOLCHAIN_BIN." >&2
+                find "$TOOLCHAIN_BIN" -maxdepth 1 -printf '%f %M\\n' | sed -n '1,100p'
+                exit 1
+              fi
+              echo "Using discovered OpenWrt C++ compiler: $CXX_PATH"
+              export CXX="$CXX_PATH"
+            else
+              export CXX="$CXX_NAME"
             fi
             export CXXFLAGS="-O2 -DNDEBUG -pipe -std=c++17 -pthread"
 
             if [[ ! -x "${APK_BIN:-}" ]]; then
+              echo "Expected APK host tool not executable: ${APK_BIN:-<unset>}" >&2
+              find "$SDK_DIR/staging_dir/host/bin" -maxdepth 1 -printf '%f %M\\n' | sed -n '1,100p'
               APK_BIN="$(find "$SDK_DIR" -type f -name apk -perm /111 -print -quit)"
               if [[ -z "$APK_BIN" ]]; then
                 echo "OpenWrt APK host tool not found in SDK." >&2
-                find "$SDK_DIR" -maxdepth 5 -type f -name apk -print
+                find "$SDK_DIR" -maxdepth 5 -type f -name apk -print | sed -n '1,100p'
                 exit 1
               fi
               export APK_BIN
             fi
+            echo "Using OpenWrt APK host tool: $APK_BIN"
           fi
 
           command -v "$CXX"
