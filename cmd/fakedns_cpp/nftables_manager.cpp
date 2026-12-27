@@ -34,7 +34,9 @@ constexpr const char* kNftMark4MapRef = "@mark4_map";
 constexpr const char* kNftMark6MapRef = "@mark6_map";
 
 std::string MarkChainName(uint32_t fwmark) {
-  return "mark_" + ToMarkHex(fwmark).substr(2);
+  std::ostringstream ss;
+  ss << "mark_" << std::hex << std::nouppercase << fwmark;
+  return ss.str();
 }
 
 std::string JoinNftCommand(const std::vector<std::string>& command) {
@@ -97,8 +99,7 @@ bool NftablesManager::Setup(const std::vector<uint32_t>& fwmarks) {
   };
 
   for (const uint32_t fwmark : unique_fwmarks) {
-    const std::string mark = ToMarkHex(fwmark);
-    const std::string clear_mask = ToMarkHex(~fwmark);
+      const std::string clear_mask = ToMarkHex(~fwmark);
     const std::string mark_chain = MarkChainName(fwmark);
 
     // Restore only this handler's bit, and only for the original conntrack direction.
@@ -137,7 +138,6 @@ bool NftablesManager::Setup(const std::vector<uint32_t>& fwmarks) {
 bool NftablesManager::AddIPv4Rule(uint32_t real_ip, uint32_t fake_ip, uint32_t fwmark) {
   const std::string fake = IpAddress::ToStringV4(fake_ip);
   const std::string real = IpAddress::ToStringV4(real_ip);
-  const std::string mark = ToMarkHex(fwmark);
 
   std::lock_guard<std::mutex> lock(mutex_);
 
@@ -154,7 +154,6 @@ bool NftablesManager::AddIPv4Rule(uint32_t real_ip, uint32_t fake_ip, uint32_t f
 bool NftablesManager::AddIPv6Rule(const IPv6Addr& real_ip, const IPv6Addr& fake_ip, uint32_t fwmark) {
   const std::string fake = IpAddress::ToStringV6(fake_ip);
   const std::string real = IpAddress::ToStringV6(real_ip);
-  const std::string mark = ToMarkHex(fwmark);
 
   std::lock_guard<std::mutex> lock(mutex_);
 
