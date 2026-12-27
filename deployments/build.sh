@@ -1,87 +1,84 @@
 #!/usr/bin/env bash
 # Usage: ./deployments/build.sh <arch> <component>
 
-set -u
+set -Eeuo pipefail
 
 ARCH=${1:-}
 COMPONENT=${2:-}
 
-if [ -z "$ARCH" ] || [ -z "$COMPONENT" ]; then
-    echo "Usage: $0 <arch> <component>"
+if [[ -z "$ARCH" || -z "$COMPONENT" ]]; then
+    echo "Usage: $0 <arch> <component>" >&2
     exit 1
 fi
 
-if [ "$COMPONENT" != "fakedns-lite" ]; then
-    echo "Build failed: only component 'fakedns-lite' is supported in this C/C++ branch."
+if [[ "$COMPONENT" != "fakedns-lite" ]]; then
+    echo "Build failed: only component 'fakedns-lite' is supported." >&2
     exit 1
 fi
-
-mkdir -p "bin/$ARCH"
 
 CPP_DIR="./cmd/fakedns_cpp"
-if [ ! -d "$CPP_DIR" ]; then
-    echo "Build failed: $CPP_DIR not found"
+OUTPUT_DIR="bin/$ARCH"
+mkdir -p "$OUTPUT_DIR"
+
+if [[ ! -d "$CPP_DIR" ]] || ! compgen -G "$CPP_DIR/*.cpp" > /dev/null; then
+    echo "Build failed: C++ sources not found in $CPP_DIR" >&2
     exit 1
 fi
 
-if ! ls "$CPP_DIR"/*.cpp >/dev/null 2>&1; then
-    echo "Build failed: no C++ sources found in $CPP_DIR"
-    exit 1
-fi
-
-if [ -n "${CXX:-}" ]; then
+if [[ -n "${CXX:-}" ]]; then
     CXX_BIN="$CXX"
 else
     case "$ARCH" in
-        "amd64")
-            CXX_BIN="g++"
-            ;;
-        "arm64")
-            CXX_BIN="aarch64-linux-gnu-g++"
-            ;;
-        "mipsel_24kc")
-            CXX_BIN="mipsel-openwrt-linux-musl-g++"
-            ;;
+        amd64) CXX_BIN="g++" ;;
+        arm64) CXX_BIN="aarch64-linux-gnu-g++" ;;
+        mipsel_24kc) CXX_BIN="mipsel-openwrt-linux-musl-g++" ;;
+        aarch64_cortex-a53) CXX_BIN="aarch64-openwrt-linux-musl-g++" ;;
         *)
-            CXX_BIN="g++"
+            echo "Build failed: unsupported architecture '$ARCH'." >&2
+            exit 1
             ;;
     esac
 fi
+
 CXX_FLAGS="${CXXFLAGS:--O3 -DNDEBUG -flto -pipe -std=c++17 -pthread}"
 EXTRA_LDFLAGS="${FAKEDNS_LDFLAGS:-}"
 
-if [ "$ARCH" = "mipsel_24kc" ] && [ -z "${CXXFLAGS:-}" ]; then
-    # Keep mipsel defaults conservative to avoid cross-toolchain incompatibilities.
-    CXX_FLAGS="-O2 -DNDEBUG -pipe -std=c++17 -pthread"
-fi
+case "$ARCH" in
+    mipsel_24kc|aarch64_cortex-a53)
+        if [[ -z "${CXXFLAGS:-}" ]]; then
+            CXX_FLAGS="-O2 -DNDEBUG -pipe -std=c++17 -pthread"
+        fi
+        ;;
+esac
 
-echo "Compiling C++ core with: $CXX_BIN"
 if ! command -v "$CXX_BIN" >/dev/null 2>&1; then
-    echo "Build failed: compiler '$CXX_BIN' not found in PATH"
+    echo "Build failed: compiler '$CXX_BIN' not found in PATH." >&2
     exit 1
 fi
 
-if [ "$ARCH" = "mipsel_24kc" ]; then
-    TARGET_TRIPLE="$("$CXX_BIN" -dumpmachine 2>/dev/null || true)"
-    if [[ "$TARGET_TRIPLE" != *"musl"* ]]; then
-        echo "Build failed: mipsel_24kc requires OpenWrt musl toolchain."
-        echo "Detected target triple: ${TARGET_TRIPLE:-unknown}"
-        echo "Use mipsel-openwrt-linux-musl-g++ from the matching OpenWrt SDK."
-        exit 1
-    fi
-fi
+TARGET_TRIPLE="$("$CXX_BIN" -dumpmachine)"
+case "$ARCH" in
+    mipsel_24kc|aarch64_cortex-a53)
+        if [[ "$TARGET_TRIPLE" != *"musl"* ]]; then
+            echo "Build failed: $ARCH requires an OpenWrt musl toolchain." >&2
+            echo "Detected target triple: ${TARGET_TRIPLE:-unknown}" >&2
+            exit 1
+        fi
+        ;;
+    arm64)
+        if [[ "$TARGET_TRIPLE" != *"aarch64"* ]]; then
+            echo "Build failed: Debian arm64 requires an AArch64 GNU toolchain." >&2
+            echo "Detected target triple: ${TARGET_TRIPLE:-unknown}" >&2
+            exit 1
+        fi
+        ;;
+esac
 
-echo "Compiler version:"
-"$CXX_BIN" --version | head -n 1 || true
+echo "Compiling $COMPONENT for $ARCH with $CXX_BIN ($TARGET_TRIPLE)"
+"$CXX_BIN" --version | head -n 1
 echo "Compile flags: $CXX_FLAGS"
-if [ -n "$EXTRA_LDFLAGS" ]; then
-    echo "Extra linker flags: $EXTRA_LDFLAGS"
-fi
 
-if "$CXX_BIN" $CXX_FLAGS -I"$CPP_DIR" -o "bin/$ARCH/$COMPONENT" "$CPP_DIR"/*.cpp $EXTRA_LDFLAGS; then
-    echo "Build complete: bin/$ARCH/$COMPONENT"
-    exit 0
-fi
+# Flags are intentionally word-split into compiler arguments.
+"$CXX_BIN" $CXX_FLAGS -I"$CPP_DIR" -o "$OUTPUT_DIR/$COMPONENT" "$CPP_DIR"/*.cpp $EXTRA_LDFLAGS
 
-echo "Build failed!"
-exit 1
+echo "Build complete: $OUTPUT_DIR/$COMPONENT"

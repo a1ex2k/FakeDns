@@ -2,6 +2,8 @@ name: Build and Release
 
 on:
   push:
+    branches:
+      - cpp_experimental
     tags:
       - 'v*'
   workflow_dispatch:
@@ -23,100 +25,128 @@ jobs:
             VER=${GITHUB_REF_NAME#v}
             IS_TAG="true"
           else
-            VER=$(date +'%Y.%m.%d')
+            VER=$(date -u +'%Y.%m.%d')
             IS_TAG="false"
           fi
-          
-          echo "version=$VER" >> $GITHUB_OUTPUT
-          echo "is_tag=$IS_TAG" >> $GITHUB_OUTPUT
+
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+          echo "is_tag=$IS_TAG" >> "$GITHUB_OUTPUT"
           echo "Version: $VER, Is Tag: $IS_TAG"
 
   build_and_package:
     needs: prepare
     runs-on: ubuntu-22.04
     strategy:
+      fail-fast: false
       matrix:
-        arch: [amd64, arm64, mipsel_24kc]
-    
+        arch:
+          - amd64
+          - arm64
+          - mipsel_24kc
+          - aarch64_cortex-a53
+
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Install Packaging Tools
+      - name: Install Build and Packaging Tools
         run: |
           sudo apt-get update
           sudo apt-get install -y \
             binutils \
+            dpkg-dev \
             g++ \
             g++-aarch64-linux-gnu \
             wget \
-            xz-utils
+            xz-utils \
+            zstd
 
       - name: Build and Package
         env:
           VERSION: ${{ needs.prepare.outputs.version }}
           ARCH: ${{ matrix.arch }}
-          OPENWRT_SDK_URL: ${{ vars.OPENWRT_SDK_URL }}
+          OPENWRT_MT7621_SDK_URL: ${{ vars.OPENWRT_MT7621_SDK_URL || vars.OPENWRT_SDK_URL }}
+          OPENWRT_FILOGIC_SDK_URL: ${{ vars.OPENWRT_FILOGIC_SDK_URL }}
         run: |
-          set -euxo pipefail
+          set -Eeuo pipefail
           mkdir -p dist
-          chmod +x deployments/*.sh
 
-          # 1. Select compiler for architecture
-          unset CXX
-          unset CXXFLAGS
-          unset FAKEDNS_LDFLAGS
-          if [ "$ARCH" == "arm64" ]; then
-            export CXX=aarch64-linux-gnu-g++
-          fi
-          if [ "$ARCH" == "mipsel_24kc" ]; then
-            DEFAULT_OPENWRT_SDK_URL="https://downloads.openwrt.org/releases/22.03.5/targets/ramips/mt7621/openwrt-sdk-22.03.5-ramips-mt7621_gcc-11.2.0_musl.Linux-x86_64.tar.xz"
-            if [ -z "${OPENWRT_SDK_URL:-}" ]; then
-              OPENWRT_SDK_URL="$DEFAULT_OPENWRT_SDK_URL"
-              echo "::warning::OPENWRT_SDK_URL repository variable is not set."
-              echo "::warning::Using default mt7621 SDK URL: $OPENWRT_SDK_URL"
-            fi
+          unset CXX CXXFLAGS FAKEDNS_LDFLAGS STAGING_DIR APK_BIN
 
-            mkdir -p /tmp/openwrt-sdk
-            wget -qO /tmp/openwrt-sdk.tar.xz "$OPENWRT_SDK_URL"
-            tar -xf /tmp/openwrt-sdk.tar.xz -C /tmp/openwrt-sdk --strip-components=1
+          case "$ARCH" in
+            amd64)
+              export CXX=g++
+              ;;
+            arm64)
+              export CXX=aarch64-linux-gnu-g++
+              ;;
+            mipsel_24kc)
+              DEFAULT_SDK_URL="https://downloads.openwrt.org/releases/22.03.5/targets/ramips/mt7621/openwrt-sdk-22.03.5-ramips-mt7621_gcc-11.2.0_musl.Linux-x86_64.tar.xz"
+              SDK_URL="${OPENWRT_MT7621_SDK_URL:-$DEFAULT_SDK_URL}"
+              SDK_DIR="/tmp/openwrt-sdk-mt7621"
+              mkdir -p "$SDK_DIR"
+              wget -qO /tmp/openwrt-mt7621-sdk.tar.xz "$SDK_URL"
+              tar -xf /tmp/openwrt-mt7621-sdk.tar.xz -C "$SDK_DIR" --strip-components=1
+              ;;
+            aarch64_cortex-a53)
+              DEFAULT_SDK_URL="https://downloads.openwrt.org/releases/25.12.7/targets/mediatek/filogic/openwrt-sdk-25.12.7-mediatek-filogic_gcc-14.3.0_musl.Linux-x86_64.tar.zst"
+              SDK_URL="${OPENWRT_FILOGIC_SDK_URL:-$DEFAULT_SDK_URL}"
+              SDK_DIR="/tmp/openwrt-sdk-filogic"
+              mkdir -p "$SDK_DIR"
+              wget -qO /tmp/openwrt-filogic-sdk.tar.zst "$SDK_URL"
+              tar --zstd -xf /tmp/openwrt-filogic-sdk.tar.zst -C "$SDK_DIR" --strip-components=1
+              ;;
+            *)
+              echo "Unsupported build architecture: $ARCH" >&2
+              exit 1
+              ;;
+          esac
 
-            TOOLCHAIN_BIN="$(find /tmp/openwrt-sdk/staging_dir -type d -path "*/toolchain-*/bin" | head -n1)"
-            if [ -z "$TOOLCHAIN_BIN" ]; then
-              echo "::error::OpenWrt SDK toolchain bin directory not found."
+          if [[ "$ARCH" == "mipsel_24kc" || "$ARCH" == "aarch64_cortex-a53" ]]; then
+            TOOLCHAIN_BIN="$(find "$SDK_DIR/staging_dir" -type d -path '*/toolchain-*/bin' -print -quit)"
+            if [[ -z "$TOOLCHAIN_BIN" ]]; then
+              echo "OpenWrt SDK toolchain bin directory not found." >&2
               exit 1
             fi
 
-            export PATH="$TOOLCHAIN_BIN:$PATH"
-            export STAGING_DIR="/tmp/openwrt-sdk/staging_dir"
-            export CXX=mipsel-openwrt-linux-musl-g++
-            export CXXFLAGS="-O2 -DNDEBUG -pipe -std=c++17 -pthread"
-          fi
-          command -v "${CXX:-g++}" || true
-          "${CXX:-g++}" --version || true
+            export PATH="$TOOLCHAIN_BIN:$SDK_DIR/staging_dir/host/bin:$PATH"
+            export STAGING_DIR="$SDK_DIR/staging_dir"
 
-          # 2. Build core binary
-          ./deployments/build.sh $ARCH fakedns-lite
-
-          # 3. OpenWrt IPK
-          if [ "$ARCH" == "arm64" ] || [ "$ARCH" == "mipsel_24kc" ]; then
-            ./deployments/package_core_ipk.sh $ARCH $VERSION
+            if [[ "$ARCH" == "mipsel_24kc" ]]; then
+              export CXX=mipsel-openwrt-linux-musl-g++
+              export CXXFLAGS="-O2 -DNDEBUG -pipe -std=c++17 -pthread"
+            else
+              export CXX=aarch64-openwrt-linux-musl-g++
+              export CXXFLAGS="-O2 -DNDEBUG -pipe -std=c++17 -pthread"
+              export APK_BIN="$STAGING_DIR/host/bin/apk"
+            fi
           fi
 
-          # 4. Debian DEB
-          if [ "$ARCH" == "arm64" ] || [ "$ARCH" == "amd64" ]; then
-            ./deployments/package_full_deb.sh $ARCH $VERSION
-          fi
+          command -v "$CXX"
+          "$CXX" --version
+          ./deployments/build.sh "$ARCH" fakedns-lite
+
+          case "$ARCH" in
+            amd64|arm64)
+              ./deployments/package_full_deb.sh "$ARCH" "$VERSION"
+              ;;
+            mipsel_24kc)
+              ./deployments/package_core_ipk.sh "$ARCH" "$VERSION"
+              ;;
+            aarch64_cortex-a53)
+              ./deployments/package_core_apk.sh "$ARCH" "$VERSION"
+              ;;
+          esac
 
       - name: Upload Artifacts
         uses: actions/upload-artifact@v4
         with:
           name: packages-${{ matrix.arch }}
           path: dist/*
+          if-no-files-found: error
 
   create_release:
     needs: [prepare, build_and_package]
-    # THIS IS THE KEY LINE: Only run if the trigger was a tag
     if: needs.prepare.outputs.is_tag == 'true'
     runs-on: ubuntu-22.04
     steps:

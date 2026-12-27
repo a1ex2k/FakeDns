@@ -9,6 +9,7 @@
 #include <fcntl.h>
 #include <sstream>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 #include "ip_address.h"
@@ -60,34 +61,69 @@ std::string ResolveNftBinary() {
 
 }  // namespace
 
-bool NftablesManager::Setup() {
+bool NftablesManager::Setup(const std::vector<uint32_t>& fwmarks) {
   std::lock_guard<std::mutex> lock(mutex_);
 
+  std::vector<uint32_t> unique_fwmarks;
+  std::unordered_set<uint32_t> seen;
+  unique_fwmarks.reserve(fwmarks.size());
+  for (const uint32_t fwmark : fwmarks) {
+    if (fwmark == 0) {
+      continue;
+    }
+    if ((fwmark & (fwmark - 1)) != 0) {
+      Logger::Error("Each non-zero listener fwmark must contain exactly one bit.");
+      return false;
+    }
+    if (seen.insert(fwmark).second) {
+      unique_fwmarks.push_back(fwmark);
+    }
+  }
+
   RunCommand({"delete", "table", kNftFamily, kNftTable}, false);
-  return RunBatchCommands(
-      {
-          {"add", "table", kNftFamily, kNftTable},
-          {"add", "map", kNftFamily, kNftTable, kNftDnat4Map, "{", "type", "ipv4_addr", ":", "ipv4_addr", ";", "}"},
-          {"add", "map", kNftFamily, kNftTable, kNftDnat6Map, "{", "type", "ipv6_addr", ":", "ipv6_addr", ";", "}"},
-          {"add", "map", kNftFamily, kNftTable, kNftMark4Map, "{", "type", "ipv4_addr", ":", "mark", ";", "}"},
-          {"add", "map", kNftFamily, kNftTable, kNftMark6Map, "{", "type", "ipv6_addr", ":", "mark", ";", "}"},
-          
-          {"add", "chain", kNftFamily, kNftTable, kNftMarkChain, "{", "type", "filter", "hook", "prerouting",
-           "priority", kNftMarkPrio, ";", "policy", "accept", ";", "}"},
-          {"add", "rule", kNftFamily, kNftTable, kNftMarkChain, "meta", "mark", "set", "ct", "mark"},
-          {"add", "rule", kNftFamily, kNftTable, kNftMarkChain, "ct", "state", "new", "meta", "mark", "set", "ip",
-           "daddr", "map", kNftMark4MapRef, "ct", "mark", "set", "ip", "daddr", "map", kNftMark4MapRef},
-          {"add", "rule", kNftFamily, kNftTable, kNftMarkChain, "ct", "state", "new", "meta", "mark", "set", "ip6",
-           "daddr", "map", kNftMark6MapRef, "ct", "mark", "set", "ip6", "daddr", "map", kNftMark6MapRef},
-           
-          {"add", "chain", kNftFamily, kNftTable, kNftNatChain, "{", "type", "nat", "hook", "prerouting", "priority",
-           kNftNatPrio, ";", "policy", "accept", ";", "}"},
-          {"add", "rule", kNftFamily, kNftTable, kNftNatChain, "dnat", "ip", "to", "ip", "daddr", "map",
-           kNftDnat4MapRef},
-          {"add", "rule", kNftFamily, kNftTable, kNftNatChain, "dnat", "ip6", "to", "ip6", "daddr", "map",
-           kNftDnat6MapRef},
-      },
-      true);
+
+  std::vector<std::vector<std::string>> commands = {
+      {"add", "table", kNftFamily, kNftTable},
+      {"add", "map", kNftFamily, kNftTable, kNftDnat4Map, "{", "type", "ipv4_addr", ":", "ipv4_addr", ";", "}"},
+      {"add", "map", kNftFamily, kNftTable, kNftDnat6Map, "{", "type", "ipv6_addr", ":", "ipv6_addr", ";", "}"},
+      {"add", "map", kNftFamily, kNftTable, kNftMark4Map, "{", "type", "ipv4_addr", ":", "mark", ";", "}"},
+      {"add", "map", kNftFamily, kNftTable, kNftMark6Map, "{", "type", "ipv6_addr", ":", "mark", ";", "}"},
+      {"add", "chain", kNftFamily, kNftTable, kNftMarkChain, "{", "type", "filter", "hook", "prerouting",
+       "priority", kNftMarkPrio, ";", "policy", "accept", ";", "}"},
+  };
+
+  for (const uint32_t fwmark : unique_fwmarks) {
+    const std::string mark = ToMarkHex(fwmark);
+    const std::string clear_mask = ToMarkHex(~fwmark);
+
+    // Restore only this handler's bit, and only for the original conntrack direction.
+    commands.push_back({"add", "rule", kNftFamily, kNftTable, kNftMarkChain,
+                        "ct", "direction", "original",
+                        "ct", "mark", "&", mark, "==", mark,
+                        "meta", "mark", "set", "(", "meta", "mark", "&", clear_mask, ")", "|", mark});
+
+    // Match the exact mark stored for this fake address; preserve all other mark bits.
+    commands.push_back({"add", "rule", kNftFamily, kNftTable, kNftMarkChain,
+                        "ct", "state", "new", "ct", "direction", "original",
+                        "ip", "daddr", "map", kNftMark4MapRef, "==", mark,
+                        "meta", "mark", "set", "(", "meta", "mark", "&", clear_mask, ")", "|", mark,
+                        "ct", "mark", "set", "(", "ct", "mark", "&", clear_mask, ")", "|", mark});
+
+    commands.push_back({"add", "rule", kNftFamily, kNftTable, kNftMarkChain,
+                        "ct", "state", "new", "ct", "direction", "original",
+                        "ip6", "daddr", "map", kNftMark6MapRef, "==", mark,
+                        "meta", "mark", "set", "(", "meta", "mark", "&", clear_mask, ")", "|", mark,
+                        "ct", "mark", "set", "(", "ct", "mark", "&", clear_mask, ")", "|", mark});
+  }
+
+  commands.push_back({"add", "chain", kNftFamily, kNftTable, kNftNatChain, "{", "type", "nat", "hook",
+                      "prerouting", "priority", kNftNatPrio, ";", "policy", "accept", ";", "}"});
+  commands.push_back({"add", "rule", kNftFamily, kNftTable, kNftNatChain, "dnat", "ip", "to", "ip", "daddr", "map",
+                      kNftDnat4MapRef});
+  commands.push_back({"add", "rule", kNftFamily, kNftTable, kNftNatChain, "dnat", "ip6", "to", "ip6", "daddr", "map",
+                      kNftDnat6MapRef});
+
+  return RunBatchCommands(commands, true);
 }
 
 bool NftablesManager::AddIPv4Rule(uint32_t real_ip, uint32_t fake_ip, uint32_t fwmark) {

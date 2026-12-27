@@ -31,6 +31,10 @@ bool ParseUnsigned(const std::string& input, uint64_t min, uint64_t max, uint64_
   return true;
 }
 
+bool IsZeroOrSingleBit(uint32_t value) {
+  return value == 0 || (value & (value - 1)) == 0;
+}
+
 bool ParseListenerSpec(const std::string& spec, ListenerConfig* out) {
   const auto separator = spec.find('@');
   if (separator == std::string::npos || separator == 0 || separator + 1 >= spec.size()) {
@@ -46,8 +50,13 @@ bool ParseListenerSpec(const std::string& spec, ListenerConfig* out) {
     return false;
   }
 
+  const auto parsed_fwmark = static_cast<uint32_t>(fwmark);
+  if (!IsZeroOrSingleBit(parsed_fwmark)) {
+    return false;
+  }
+
   out->port = static_cast<uint16_t>(port);
-  out->fwmark = static_cast<uint32_t>(fwmark);
+  out->fwmark = parsed_fwmark;
   return true;
 }
 
@@ -55,7 +64,7 @@ void PrintUsage(const char* program_name) {
   std::cerr << "Usage: " << program_name << " [OPTIONS]\n\n"
             << "Always fakes A/AAAA answers and does not use a domains file.\n\n"
             << "Required:\n"
-            << "  --listener=PORT@FWMARK      Repeatable (example: 50053@0x80000000)\n\n"
+            << "  --listener=PORT@FWMARK      Repeatable; FWMARK must be zero or one bit (example: 50053@0x80000000)\n\n"
             << "Optional:\n"
             << "  --listen=IP                  Listen IP (default: 127.0.0.1)\n"
             << "  --upstream=HOST:PORT         Upstream resolver (default: 8.8.8.8:53)\n"
@@ -175,6 +184,10 @@ ParseResult ConfigParser::Parse(int argc, char** argv) {
           return ParseFailure(1);
         }
         cfg.legacy_fwmark = static_cast<uint32_t>(fwmark);
+        if (!IsZeroOrSingleBit(cfg.legacy_fwmark)) {
+          Logger::Error("Invalid --fwmark value: expected zero or a single bit.");
+          return ParseFailure(1);
+        }
         break;
       }
       case 1003:

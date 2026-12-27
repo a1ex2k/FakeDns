@@ -11,7 +11,7 @@ namespace fakedns {
 
 class NftablesManager final {
  public:
-  bool Setup();
+  bool Setup(const std::vector<uint32_t>& fwmarks);
   bool AddIPv4Rule(uint32_t real_ip, uint32_t fake_ip, uint32_t fwmark);
   bool AddIPv6Rule(const IPv6Addr& real_ip, const IPv6Addr& fake_ip, uint32_t fwmark);
   void Cleanup();

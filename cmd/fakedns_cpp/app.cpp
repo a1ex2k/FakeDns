@@ -1,5 +1,6 @@
 #include "app.h"
 
+#include <algorithm>
 #include <iomanip>
 #include <sstream>
 #include <utility>
@@ -69,8 +70,17 @@ int FakeDnsApp::Run() {
   Logger::Info("Upstream DNS:    " + upstream_endpoint.display);
   Logger::Info("Workers:         " + std::to_string(config_.workers));
 
+  std::vector<uint32_t> fwmarks;
+  fwmarks.reserve(config_.listeners.size());
+  for (const auto& listener : config_.listeners) {
+    if (listener.fwmark != 0 &&
+        std::find(fwmarks.begin(), fwmarks.end(), listener.fwmark) == fwmarks.end()) {
+      fwmarks.push_back(listener.fwmark);
+    }
+  }
+
   NftablesManager nftables_manager;
-  if (!nftables_manager.Setup()) {
+  if (!nftables_manager.Setup(fwmarks)) {
     Logger::Error("Initial nftables setup failed.");
     return 1;
   }

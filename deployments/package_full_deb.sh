@@ -1,82 +1,67 @@
-#!/bin/bash
-# Usage: ./package_deb.sh <arch> <version>
-# This script packages the C++ FakeDNS core into one .deb
+#!/usr/bin/env bash
+# Usage: ./deployments/package_full_deb.sh <amd64|arm64> <version>
 
-ARCH=$1
-VERSION=$2
+set -Eeuo pipefail
+
+ARCH=${1:-}
+VERSION=${2:-}
 PACKAGE_NAME="fakedns-lite"
 
-CUR_DIR=$(pwd)
-DIST_DIR="$CUR_DIR/dist"
-ROOT="$CUR_DIR/tmp_deb_combined_${ARCH}"
-
-# 1. Setup Structure
-rm -rf "$ROOT"
-mkdir -p "$ROOT/usr/bin"
-mkdir -p "$ROOT/lib/systemd/system"
-mkdir -p "$ROOT/DEBIAN"
-mkdir -p "$DIST_DIR"
-
-echo "Creating All-in-One Debian Package for $ARCH..."
-
-# 2. Copy Binary
-COMPONENT="fakedns-lite"
-if [ -f "bin/$ARCH/$COMPONENT" ]; then
-    cp "bin/$ARCH/$COMPONENT" "$ROOT/usr/bin/"
-    chmod +x "$ROOT/usr/bin/$COMPONENT"
-    echo "Added Binary: $COMPONENT"
-else
-    echo "Error: bin/$ARCH/$COMPONENT not found!"
+if [[ ( "$ARCH" != "amd64" && "$ARCH" != "arm64" ) || -z "$VERSION" ]]; then
+    echo "Usage: $0 <amd64|arm64> <version>" >&2
     exit 1
 fi
 
-# 3. Copy Systemd Service
-SERVICE_FILE="deployments/$COMPONENT/$COMPONENT.service"
-if [ -f "$SERVICE_FILE" ]; then
-    cp "$SERVICE_FILE" "$ROOT/lib/systemd/system/"
-    echo "Added Service: $COMPONENT.service"
-fi
+CUR_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+DIST_DIR="$CUR_DIR/dist"
+ROOT="$(mktemp -d "$CUR_DIR/.deb-root.XXXXXX")"
+OUTPUT="$DIST_DIR/${PACKAGE_NAME}_${VERSION}_${ARCH}.deb"
 
-# 4. Create Control File
-cat <<EOT > "$ROOT/DEBIAN/control"
+cleanup() {
+    rm -rf -- "$ROOT"
+}
+trap cleanup EXIT
+
+mkdir -p "$DIST_DIR"
+install -Dm755 "$CUR_DIR/bin/$ARCH/$PACKAGE_NAME" "$ROOT/usr/bin/$PACKAGE_NAME"
+install -Dm644 "$CUR_DIR/deployments/$PACKAGE_NAME/$PACKAGE_NAME.service" \
+    "$ROOT/lib/systemd/system/$PACKAGE_NAME.service"
+mkdir -p "$ROOT/DEBIAN"
+
+cat > "$ROOT/DEBIAN/control" <<EOF
 Package: $PACKAGE_NAME
 Version: $VERSION
 Section: net
 Priority: optional
 Architecture: $ARCH
 Maintainer: a1ex2k
-Depends: nftables, curl, libstdc++6
-Description: FakeDNS Core Server (C++)
- Redirects traffic via nftables DNAT.
-EOT
+Depends: nftables, libstdc++6
+Description: FakeDNS C++ core server
+ Redirects fake IP traffic through nftables DNAT and per-handler routing marks.
+EOF
+chmod 644 "$ROOT/DEBIAN/control"
 
-# 5. Create postinst Script (To enable/start service on install)
-cat <<EOT > "$ROOT/DEBIAN/postinst"
+cat > "$ROOT/DEBIAN/postinst" <<'EOF'
 #!/bin/sh
 set -e
-if [ "\$1" = "configure" ]; then
+if [ "$1" = "configure" ]; then
     systemctl daemon-reload >/dev/null 2>&1 || true
-    systemctl enable "fakedns-lite" >/dev/null 2>&1 || true
-    systemctl start "fakedns-lite" >/dev/null 2>&1 || true
+    systemctl enable fakedns-lite >/dev/null 2>&1 || true
+    systemctl start fakedns-lite >/dev/null 2>&1 || true
 fi
 exit 0
-EOT
-chmod 755 "$ROOT/DEBIAN/postinst"
+EOF
 
-# 6. Create prerm Script (To stop/disable service on removal)
-cat <<EOT > "$ROOT/DEBIAN/prerm"
+cat > "$ROOT/DEBIAN/prerm" <<'EOF'
 #!/bin/sh
 set -e
-if [ "\$1" = "remove" ]; then
-    systemctl stop "fakedns-lite" >/dev/null 2>&1 || true
-    systemctl disable "fakedns-lite" >/dev/null 2>&1 || true
+if [ "$1" = "remove" ]; then
+    systemctl stop fakedns-lite >/dev/null 2>&1 || true
+    systemctl disable fakedns-lite >/dev/null 2>&1 || true
 fi
 exit 0
-EOT
-chmod 755 "$ROOT/DEBIAN/prerm"
+EOF
+chmod 755 "$ROOT/DEBIAN/postinst" "$ROOT/DEBIAN/prerm"
 
-# 7. Build Package
-dpkg-deb --build --root-owner-group "$ROOT" "$DIST_DIR/${PACKAGE_NAME}_${VERSION}_${ARCH}.deb"
-
-rm -rf "$ROOT"
-echo "Package complete: dist/${PACKAGE_NAME}_${VERSION}_${ARCH}.deb"
+dpkg-deb --build --root-owner-group "$ROOT" "$OUTPUT"
+echo "DEB complete: $OUTPUT"
