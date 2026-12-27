@@ -225,20 +225,34 @@ ParseResult ConfigParser::Parse(int argc, char** argv) {
     return ParseFailure(1);
   }
 
+  const bool legacy_listeners = cfg.listeners.empty();
   std::unordered_map<uint16_t, uint32_t> used_ports;
+  std::unordered_map<uint32_t, uint16_t> used_marks;
   std::vector<ListenerConfig> deduped;
   deduped.reserve(cfg.listeners.size());
   for (const auto& listener : cfg.listeners) {
-    const auto it = used_ports.find(listener.port);
-    if (it == used_ports.end()) {
-      used_ports.emplace(listener.port, listener.fwmark);
-      deduped.push_back(listener);
+    const auto port_it = used_ports.find(listener.port);
+    if (port_it != used_ports.end()) {
+      if (port_it->second != listener.fwmark) {
+        Logger::Error("Conflicting fwmark for the same port: " + std::to_string(listener.port));
+        return ParseFailure(1);
+      }
       continue;
     }
-    if (it->second != listener.fwmark) {
-      Logger::Error("Conflicting fwmark for the same port: " + std::to_string(listener.port));
-      return ParseFailure(1);
+
+    if (!legacy_listeners && listener.fwmark != 0) {
+      const auto mark_it = used_marks.find(listener.fwmark);
+      if (mark_it != used_marks.end()) {
+        Logger::Error("Each --listener must use a unique non-zero fwmark. Mark " +
+                      std::to_string(listener.fwmark) + " is already used by port " +
+                      std::to_string(mark_it->second) + ".");
+        return ParseFailure(1);
+      }
+      used_marks.emplace(listener.fwmark, listener.port);
     }
+
+    used_ports.emplace(listener.port, listener.fwmark);
+    deduped.push_back(listener);
   }
   cfg.listeners.swap(deduped);
 
