@@ -48,15 +48,15 @@ install -Dm644 "$CUR_DIR/deployments/$PACKAGE_NAME/$PACKAGE_NAME.uciconf" "$ROOT
 # Map the staging user's UID/GID to root so packages are always installed root:root.
 BUILD_UID="$(stat -c '%u' "$ROOT")"
 BUILD_GID="$(stat -c '%g' "$ROOT")"
-OWNER_IDS="$(find "$ROOT" -printf '%U:%G\\n' | sort -u)"
+OWNER_IDS="$(find "$ROOT" -printf '%U:%G\n' | sort -u)"
 if [[ "$OWNER_IDS" != "$BUILD_UID:$BUILD_GID" ]]; then
     echo "APK staging files have inconsistent owners: $OWNER_IDS" >&2
     exit 1
 fi
 
 mkdir -p "$APK_ID_ROOT/etc"
-printf 'root:x:%s:%s:root:/root:/bin/sh\\n' "$BUILD_UID" "$BUILD_GID" > "$APK_ID_ROOT/etc/passwd"
-printf 'root:x:%s:\\n' "$BUILD_GID" > "$APK_ID_ROOT/etc/group"
+printf 'root:x:%s:%s:root:/root:/bin/sh\n' "$BUILD_UID" "$BUILD_GID" > "$APK_ID_ROOT/etc/passwd"
+printf 'root:x:%s:\n' "$BUILD_GID" > "$APK_ID_ROOT/etc/group"
 
 PKG_META="$ROOT/lib/apk/packages"
 mkdir -p "$PKG_META"
