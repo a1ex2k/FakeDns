@@ -142,7 +142,7 @@ jobs:
           esac
 
           if [[ "$ARCH" == "mipsel_24kc_apk" || "$ARCH" == "aarch64_cortex-a53" ]]; then
-            TOOLCHAIN_BIN="$(find "$SDK_DIR" -type d -path '*/toolchain-*/bin' -print -quit)"
+            TOOLCHAIN_BIN="$(find "$SDK_DIR/staging_dir" -maxdepth 2 -type d -path "$SDK_DIR/staging_dir/toolchain-*/bin" -print -quit)"
             if [[ -z "$TOOLCHAIN_BIN" ]]; then
               echo "OpenWrt SDK toolchain bin directory not found." >&2
               find "$SDK_DIR" -maxdepth 4 -type d -print | sed -n '1,80p'
