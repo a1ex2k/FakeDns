@@ -31,7 +31,7 @@ else
     case "$ARCH" in
         amd64) CXX_BIN="g++" ;;
         arm64) CXX_BIN="aarch64-linux-gnu-g++" ;;
-        mipsel_24kc) CXX_BIN="mipsel-openwrt-linux-musl-g++" ;;
+        mipsel_24kc|mipsel_24kc_apk) CXX_BIN="mipsel-openwrt-linux-musl-g++" ;;
         aarch64_cortex-a53) CXX_BIN="aarch64-openwrt-linux-musl-g++" ;;
         *)
             echo "Build failed: unsupported architecture '$ARCH'." >&2
@@ -44,7 +44,7 @@ CXX_FLAGS="${CXXFLAGS:--O3 -DNDEBUG -flto -pipe -std=c++17 -pthread}"
 EXTRA_LDFLAGS="${FAKEDNS_LDFLAGS:-}"
 
 case "$ARCH" in
-    mipsel_24kc|aarch64_cortex-a53)
+    mipsel_24kc|mipsel_24kc_apk|aarch64_cortex-a53)
         if [[ -z "${CXXFLAGS:-}" ]]; then
             CXX_FLAGS="-O2 -DNDEBUG -pipe -std=c++17 -pthread"
         fi
@@ -58,7 +58,7 @@ fi
 
 TARGET_TRIPLE="$("$CXX_BIN" -dumpmachine)"
 case "$ARCH" in
-    mipsel_24kc|aarch64_cortex-a53)
+    mipsel_24kc|mipsel_24kc_apk|aarch64_cortex-a53)
         if [[ "$TARGET_TRIPLE" != *"musl"* ]]; then
             echo "Build failed: $ARCH requires an OpenWrt musl toolchain." >&2
             echo "Detected target triple: ${TARGET_TRIPLE:-unknown}" >&2

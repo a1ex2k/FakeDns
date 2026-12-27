@@ -43,6 +43,7 @@ jobs:
           - amd64
           - arm64
           - mipsel_24kc
+          - mipsel_24kc_apk
           - aarch64_cortex-a53
 
     steps:
@@ -66,6 +67,7 @@ jobs:
           VERSION: ${{ needs.prepare.outputs.version }}
           ARCH: ${{ matrix.arch }}
           OPENWRT_MT7621_SDK_URL: ${{ vars.OPENWRT_MT7621_SDK_URL || vars.OPENWRT_SDK_URL }}
+          OPENWRT_MT7621_APK_SDK_URL: ${{ vars.OPENWRT_MT7621_APK_SDK_URL }}
           OPENWRT_FILOGIC_SDK_URL: ${{ vars.OPENWRT_FILOGIC_SDK_URL }}
         run: |
           set -Eeuo pipefail
@@ -90,6 +92,16 @@ jobs:
               test -s /tmp/openwrt-mt7621-sdk.tar.xz
               tar -xf /tmp/openwrt-mt7621-sdk.tar.xz -C "$SDK_DIR" --strip-components=1
               ;;
+            mipsel_24kc_apk)
+              DEFAULT_SDK_URL="https://downloads.openwrt.org/releases/25.12.7/targets/ramips/mt7621/openwrt-sdk-25.12.7-ramips-mt7621_gcc-14.3.0_musl.Linux-x86_64.tar.zst"
+              SDK_URL="${OPENWRT_MT7621_APK_SDK_URL:-$DEFAULT_SDK_URL}"
+              SDK_DIR="/tmp/openwrt-sdk-mt7621-apk"
+              mkdir -p "$SDK_DIR"
+              wget --timeout=90 --read-timeout=90 --tries=5 --retry-connrefused --waitretry=5 --progress=dot:giga \
+                -O /tmp/openwrt-mt7621-apk-sdk.tar.zst "$SDK_URL"
+              test -s /tmp/openwrt-mt7621-apk-sdk.tar.zst
+              tar --zstd -xf /tmp/openwrt-mt7621-apk-sdk.tar.zst -C "$SDK_DIR" --strip-components=1
+              ;;
             aarch64_cortex-a53)
               DEFAULT_SDK_URL="https://downloads.openwrt.org/releases/25.12.7/targets/mediatek/filogic/openwrt-sdk-25.12.7-mediatek-filogic_gcc-14.3.0_musl.Linux-x86_64.tar.zst"
               SDK_URL="${OPENWRT_FILOGIC_SDK_URL:-$DEFAULT_SDK_URL}"
@@ -106,7 +118,7 @@ jobs:
               ;;
           esac
 
-          if [[ "$ARCH" == "mipsel_24kc" || "$ARCH" == "aarch64_cortex-a53" ]]; then
+          if [[ "$ARCH" == "mipsel_24kc" || "$ARCH" == "mipsel_24kc_apk" || "$ARCH" == "aarch64_cortex-a53" ]]; then
             TOOLCHAIN_BIN="$(find "$SDK_DIR/staging_dir" -type d -path '*/toolchain-*/bin' -print -quit)"
             if [[ -z "$TOOLCHAIN_BIN" ]]; then
               echo "OpenWrt SDK toolchain bin directory not found." >&2
@@ -116,12 +128,15 @@ jobs:
             export PATH="$TOOLCHAIN_BIN:$SDK_DIR/staging_dir/host/bin:$PATH"
             export STAGING_DIR="$SDK_DIR/staging_dir"
 
-            if [[ "$ARCH" == "mipsel_24kc" ]]; then
+            if [[ "$ARCH" == "mipsel_24kc" || "$ARCH" == "mipsel_24kc_apk" ]]; then
               export CXX=mipsel-openwrt-linux-musl-g++
               export CXXFLAGS="-O2 -DNDEBUG -pipe -std=c++17 -pthread"
             else
               export CXX=aarch64-openwrt-linux-musl-g++
               export CXXFLAGS="-O2 -DNDEBUG -pipe -std=c++17 -pthread"
+            fi
+
+            if [[ "$ARCH" == "mipsel_24kc_apk" || "$ARCH" == "aarch64_cortex-a53" ]]; then
               export APK_BIN="$STAGING_DIR/host/bin/apk"
             fi
           fi
@@ -137,7 +152,7 @@ jobs:
             mipsel_24kc)
               ./deployments/package_core_ipk.sh "$ARCH" "$VERSION"
               ;;
-            aarch64_cortex-a53)
+            mipsel_24kc_apk|aarch64_cortex-a53)
               ./deployments/package_core_apk.sh "$ARCH" "$VERSION"
               ;;
           esac

@@ -6,10 +6,17 @@ set -Eeuo pipefail
 ARCH=${1:-}
 VERSION=${2:-}
 PACKAGE_NAME="fakedns-lite"
-PKG_ARCH="aarch64_cortex-a53"
+case "$ARCH" in
+    mipsel_24kc_apk) PKG_ARCH="mipsel_24kc" ;;
+    aarch64_cortex-a53) PKG_ARCH="aarch64_cortex-a53" ;;
+    *)
+        echo "Usage: $0 <mipsel_24kc_apk|aarch64_cortex-a53> <version>" >&2
+        exit 1
+        ;;
+esac
 
-if [[ "$ARCH" != "$PKG_ARCH" || -z "$VERSION" ]]; then
-    echo "Usage: $0 $PKG_ARCH <version>" >&2
+if [[ -z "$VERSION" ]]; then
+    echo "Usage: $0 <mipsel_24kc_apk|aarch64_cortex-a53> <version>" >&2
     exit 1
 fi
 
