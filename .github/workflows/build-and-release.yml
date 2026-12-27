@@ -123,7 +123,7 @@ jobs:
               echo "Extracting MT7621 OpenWrt 25.12.7 SDK..."
               zstd -dc /tmp/openwrt-mt7621-apk-sdk.tar.zst | tar -xf - -C "$SDK_DIR" --strip-components=1
               echo "MT7621 SDK extraction completed."
-              find "$SDK_DIR" -maxdepth 3 -type d -print | head -n 40
+              find "$SDK_DIR" -maxdepth 3 -type d -print | sed -n '1,40p'
               ;;
             aarch64_cortex-a53)
               DEFAULT_SDK_URL="https://downloads.openwrt.org/releases/25.12.7/targets/mediatek/filogic/openwrt-sdk-25.12.7-mediatek-filogic_gcc-14.3.0_musl.Linux-x86_64.tar.zst"
@@ -145,7 +145,7 @@ jobs:
             TOOLCHAIN_BIN="$(find "$SDK_DIR" -type d -path '*/toolchain-*/bin' -print -quit)"
             if [[ -z "$TOOLCHAIN_BIN" ]]; then
               echo "OpenWrt SDK toolchain bin directory not found." >&2
-              find "$SDK_DIR" -maxdepth 4 -type d -print | head -n 80
+              find "$SDK_DIR" -maxdepth 4 -type d -print | sed -n '1,80p'
               exit 1
             fi
 
