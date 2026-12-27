@@ -113,7 +113,17 @@ jobs:
               wget --timeout=90 --read-timeout=90 --tries=5 --retry-connrefused --waitretry=5 --progress=dot:giga \
                 -O /tmp/openwrt-mt7621-apk-sdk.tar.zst "$SDK_URL"
               test -s /tmp/openwrt-mt7621-apk-sdk.tar.zst
-              tar --zstd -xf /tmp/openwrt-mt7621-apk-sdk.tar.zst -C "$SDK_DIR" --strip-components=1
+              if [[ "$SDK_URL" == "$DEFAULT_SDK_URL" ]]; then
+                echo "9d11a54d3cebc81879a9c4b1a68e871cbeba230ac89a4502ee36a21bbd888077  /tmp/openwrt-mt7621-apk-sdk.tar.zst" | sha256sum --check -
+              fi
+              echo "Checking MT7621 OpenWrt 25.12.7 SDK zstd stream..."
+              zstd -t /tmp/openwrt-mt7621-apk-sdk.tar.zst
+              echo "Listing MT7621 SDK archive entries..."
+              zstd -dc /tmp/openwrt-mt7621-apk-sdk.tar.zst | tar -tf - | awk 'NR <= 25 { print }'
+              echo "Extracting MT7621 OpenWrt 25.12.7 SDK..."
+              zstd -dc /tmp/openwrt-mt7621-apk-sdk.tar.zst | tar -xf - -C "$SDK_DIR" --strip-components=1
+              echo "MT7621 SDK extraction completed."
+              find "$SDK_DIR" -maxdepth 3 -type d -print | head -n 40
               ;;
             aarch64_cortex-a53)
               DEFAULT_SDK_URL="https://downloads.openwrt.org/releases/25.12.7/targets/mediatek/filogic/openwrt-sdk-25.12.7-mediatek-filogic_gcc-14.3.0_musl.Linux-x86_64.tar.zst"
