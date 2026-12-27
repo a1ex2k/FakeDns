@@ -99,7 +99,8 @@ bool NftablesManager::Setup(const std::vector<uint32_t>& fwmarks) {
   };
 
   for (const uint32_t fwmark : unique_fwmarks) {
-      const std::string clear_mask = ToMarkHex(~fwmark);
+    const std::string mark = ToMarkHex(fwmark);
+    const std::string clear_mask = ToMarkHex(~fwmark);
     const std::string mark_chain = MarkChainName(fwmark);
 
     // Restore only this handler's bit, and only for the original conntrack direction.
